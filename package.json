@@ -5,7 +5,8 @@
   "type": "module",
   "private": true,
   "bin": {
-    "nscc-servicedesk-mcp": "dist/index.js"
+    "nscc-servicedesk-mcp": "dist/index.js",
+    "nscc-servicedesk-auth": "dist/auth-cli.js"
   },
   "files": [
     "dist"
@@ -18,7 +19,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "smoke": "npm run build && tsx scripts/smoke.ts",
-    "inspect": "npx @modelcontextprotocol/inspector node dist/index.js"
+    "inspect": "npx @modelcontextprotocol/inspector node dist/index.js",
+    "auth": "node dist/auth-cli.js"
   },
   "engines": {
     "node": ">=20.12"
@@ -26,7 +28,9 @@
   "license": "MIT",
   "dependencies": {
     "@modelcontextprotocol/server": "^2.4.0",
+    "linkedom": "^0.18.15",
     "marked": "^18.2.0",
+    "playwright-core": "^1.65.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

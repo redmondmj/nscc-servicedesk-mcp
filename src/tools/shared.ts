@@ -1,7 +1,8 @@
 import * as z from "zod/v4";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import type { TdxClient } from "../client.js";
-import type { DisclosureSettings, SanitizerSettings } from "../config.js";
+import type { DisclosureSettings, Mode, SanitizerSettings } from "../config.js";
+import type { PortalClient } from "../portal/client.js";
 import type { DisclosureContext } from "../format.js";
 import { describeRedactions, redactionTotal, type RedactionCounts } from "../sanitize.js";
 import { SERVER_NAME } from "../version.js";
@@ -20,8 +21,11 @@ export const responseFormatSchema = z
   .describe("'markdown' (default) for readable text, 'json' for structured data");
 
 export interface ToolDeps {
-  /** Returns the configured client, or throws TdxConfigError explaining what is missing. */
+  mode: Mode;
+  /** Returns the configured API client, or throws TdxConfigError explaining what is missing. */
   getClient(): TdxClient;
+  /** Returns the portal client, or throws TdxConfigError explaining what is missing. */
+  getPortal(): PortalClient;
   sanitizer: SanitizerSettings;
   disclosure: DisclosureSettings;
   /** Default requestor email from configuration, if any (left visible by the sanitizer). */

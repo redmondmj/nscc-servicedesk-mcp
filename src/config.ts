@@ -8,6 +8,24 @@
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { DEFAULT_SESSION_DIR, type BrowserChannel, type PortalSettings } from "./portal/session.js";
+
+/** "api": TDX Web API with service credentials. "portal": the client portal as the signed-in user. */
+export type Mode = "api" | "portal";
+
+export interface PortalConfig extends PortalSettings {
+  defaults: {
+    /** Service catalog ID whose request form new tickets use (from /Requests/Service/{id}/...). */
+    serviceId?: number;
+    location?: string;
+    room?: string;
+    /** Option text to pick in a "Source" dropdown, matched by prefix. */
+    source: string;
+  };
+  forceDryRun: boolean;
+}
+
+export const DEFAULT_PORTAL_URL = "https://servicedesk.nscc.ca/TDClient/1770/Portal";
 
 export type AuthConfig =
   | { mode: "admin"; beid: string; webServicesKey: string }
@@ -50,9 +68,14 @@ export interface DisclosureSettings {
 }
 
 export interface LoadedConfig {
+  /** Which backend the tools use. TDX_MODE, else "api" when API credentials are set, else "portal". */
+  mode: Mode;
   tdx?: TdxConfig;
   /** Human-readable problems that stop TDX API calls. Empty when `tdx` is set. */
   errors: string[];
+  portal?: PortalConfig;
+  /** Problems that stop portal mode. Empty when `portal` is set. */
+  portalErrors: string[];
   /** Non-fatal problems (logged to stderr). */
   warnings: string[];
   sanitizer: SanitizerSettings;
@@ -188,7 +211,19 @@ export function parseConfig(env: Env): LoadedConfig {
   const timeoutMs = readInt(env, "TDX_TIMEOUT_MS", errors) ?? 30_000;
   const ticketUrlTemplate = read(env, "TDX_TICKET_URL_TEMPLATE");
 
-  const loaded: LoadedConfig = { errors, warnings, sanitizer, disclosure };
+  const forceDryRun = readBool(env, "TDX_DRY_RUN", false, warnings);
+  const { portal, portalErrors } = parsePortalConfig(env, forceDryRun, warnings);
+
+  const rawMode = read(env, "TDX_MODE")?.toLowerCase();
+  let mode: Mode;
+  if (rawMode === "api" || rawMode === "portal") {
+    mode = rawMode;
+  } else {
+    if (rawMode && rawMode !== "auto") warnings.push(`TDX_MODE should be api, portal or auto (got "${rawMode}"); using auto.`);
+    mode = beid || webServicesKey || bearerToken ? "api" : "portal";
+  }
+
+  const loaded: LoadedConfig = { mode, errors, portalErrors, warnings, sanitizer, disclosure, portal };
   if (errors.length === 0 && baseUrl && appId !== undefined && auth) {
     loaded.tdx = {
       baseUrl,
@@ -197,12 +232,57 @@ export function parseConfig(env: Env): LoadedConfig {
       defaults,
       notifyRequestor: readBool(env, "TDX_NOTIFY_REQUESTOR", true, warnings),
       notifyResponsible: readBool(env, "TDX_NOTIFY_RESPONSIBLE", true, warnings),
-      forceDryRun: readBool(env, "TDX_DRY_RUN", false, warnings),
+      forceDryRun,
       timeoutMs,
       ticketUrlTemplate
     };
   }
   return loaded;
+}
+
+const BROWSER_CHANNELS: BrowserChannel[] = ["msedge", "chrome", "chromium"];
+
+function parsePortalConfig(env: Env, forceDryRun: boolean, warnings: string[]): { portal?: PortalConfig; portalErrors: string[] } {
+  const portalErrors: string[] = [];
+  const rawUrl = read(env, "TDX_PORTAL_URL") ?? DEFAULT_PORTAL_URL;
+  let portalUrl: string | undefined;
+  try {
+    const url = new URL(rawUrl);
+    if (url.protocol !== "https:") portalErrors.push(`TDX_PORTAL_URL must use https:// (got ${url.protocol}//).`);
+    else if (!/\/TDClient\/\d+\/Portal\/?$/i.test(url.pathname)) {
+      portalErrors.push(`TDX_PORTAL_URL should end in /TDClient/<portal id>/Portal (got "${rawUrl}").`);
+    } else portalUrl = url.toString().replace(/\/+$/, "");
+  } catch {
+    portalErrors.push(`TDX_PORTAL_URL is not a valid URL (got "${rawUrl}").`);
+  }
+
+  const rawChannel = (read(env, "TDX_PORTAL_BROWSER") ?? "msedge").toLowerCase() as BrowserChannel;
+  const browserChannel = BROWSER_CHANNELS.includes(rawChannel) ? rawChannel : "msedge";
+  if (browserChannel !== rawChannel) warnings.push(`TDX_PORTAL_BROWSER should be msedge, chrome or chromium (got "${rawChannel}"); using msedge.`);
+
+  const serviceId = readInt(env, "TDX_PORTAL_SERVICE_ID", portalErrors);
+  const timeoutMs = readInt(env, "TDX_PORTAL_TIMEOUT_MS", portalErrors) ?? 45_000;
+  const idleCloseMs = readInt(env, "TDX_PORTAL_IDLE_MS", portalErrors) ?? 5 * 60_000;
+
+  if (portalErrors.length || !portalUrl) return { portalErrors };
+  return {
+    portalErrors,
+    portal: {
+      portalUrl,
+      sessionDir: read(env, "TDX_SESSION_DIR") ? resolve(read(env, "TDX_SESSION_DIR")!) : DEFAULT_SESSION_DIR,
+      browserChannel,
+      executablePath: read(env, "TDX_PORTAL_BROWSER_PATH"),
+      timeoutMs,
+      idleCloseMs,
+      forceDryRun,
+      defaults: {
+        serviceId,
+        location: read(env, "TDX_PORTAL_LOCATION"),
+        room: read(env, "TDX_PORTAL_ROOM"),
+        source: read(env, "TDX_PORTAL_SOURCE") ?? "Service Desk Self Service Portal"
+      }
+    }
+  };
 }
 
 /** Directory holding package.json (one level above src/ or dist/). */

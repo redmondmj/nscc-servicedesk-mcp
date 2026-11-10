@@ -9,16 +9,10 @@
  */
 import { TokenProvider, type FetchFn } from "./auth.js";
 import type { SanitizerSettings, TdxConfig } from "./config.js";
+import { composeComment, composeTicket } from "./compose.js";
 import { extractErrorDetail, httpErrorMessage, TdxApiError, type ErrorContext } from "./errors.js";
-import {
-  academicImpactSection,
-  feedDisclosureLine,
-  markdownToHtml,
-  withDisclosure,
-  type AcademicImpact,
-  type DisclosureContext
-} from "./format.js";
-import { mergeRedactions, sanitizeText, type RedactionCounts } from "./sanitize.js";
+import type { AcademicImpact, DisclosureContext } from "./format.js";
+import type { RedactionCounts } from "./sanitize.js";
 import {
   OPEN_STATUS_CLASSES,
   type TdxItemUpdate,
@@ -109,7 +103,6 @@ const MAX_RATE_LIMIT_WAIT_MS = 30_000;
 const MIN_RATE_LIMIT_WAIT_MS = 5_000; // TDX guidance: wait at least 5 seconds
 const OPTION_CACHE_MS = 10 * 60_000;
 const PEOPLE_CACHE_MS = 60 * 60_000;
-const TITLE_MAX = 255;
 
 export class TdxClient {
   readonly config: TdxConfig;
@@ -191,29 +184,25 @@ export class TdxClient {
       );
     }
 
-    // Assemble the description, then sanitize the whole thing in one pass.
-    let description = input.description.trim();
-    const impact = input.academicImpact && academicImpactSection(input.academicImpact);
-    if (impact) description = `${description}\n\n${impact}`;
-    if (input.includeAIDisclosure) {
-      const result = withDisclosure(description, input.disclosure);
-      description = result.text;
-      if (!result.appended) notes.push("Description already contained an AI Transparency Disclosure; not added twice.");
-    }
-    const sanitizeOptions = { ...this.sanitizer, allowedEmails: [requestorEmail] };
-    const cleanDescription = sanitizeText(description, sanitizeOptions);
-    const cleanTitle = sanitizeText(input.title.replace(/\s+/g, " ").trim(), sanitizeOptions);
-    let title = cleanTitle.text;
-    if (title.length > TITLE_MAX) {
-      title = `${title.slice(0, TITLE_MAX - 1)}…`;
-      notes.push(`Title shortened to ${TITLE_MAX} characters after redaction.`);
-    }
+    const composed = composeTicket(
+      {
+        title: input.title,
+        description: input.description,
+        academicImpact: input.academicImpact,
+        includeAIDisclosure: input.includeAIDisclosure,
+        format: input.descriptionFormat,
+        disclosure: input.disclosure,
+        allowedEmails: [requestorEmail]
+      },
+      this.sanitizer
+    );
+    notes.push(...composed.notes);
 
     const body: TdxTicketCreate = {
       TypeID: typeId,
-      Title: title,
-      Description: input.descriptionFormat === "html" ? markdownToHtml(cleanDescription.text) : cleanDescription.text,
-      IsRichHtml: input.descriptionFormat === "html"
+      Title: composed.title,
+      Description: composed.descriptionBody,
+      IsRichHtml: composed.isHtml
     };
     if (requestor.uid) body.RequestorUid = requestor.uid;
     else body.RequestorEmail = requestor.email;
@@ -238,7 +227,7 @@ export class TdxClient {
         AllowRequestorCreation: "false"
       },
       body,
-      redactions: mergeRedactions(cleanTitle.redactions, cleanDescription.redactions),
+      redactions: composed.redactions,
       notes
     };
   }
@@ -258,14 +247,20 @@ export class TdxClient {
 
   /** Builds (and sanitizes) a feed entry without sending it. */
   prepareFeedEntry(input: FeedEntryInput): PreparedRequest<TdxTicketFeedEntry> {
-    let comments = input.comments.trim();
-    if (input.includeAIDisclosure) comments = `${comments}\n\n${feedDisclosureLine(input.disclosure)}`;
-    const allowedEmails = this.config.defaults.requestorEmail ? [this.config.defaults.requestorEmail] : [];
-    const clean = sanitizeText(comments, { ...this.sanitizer, allowedEmails });
+    const clean = composeComment(
+      {
+        comments: input.comments,
+        includeAIDisclosure: input.includeAIDisclosure,
+        format: input.format,
+        disclosure: input.disclosure,
+        allowedEmails: this.config.defaults.requestorEmail ? [this.config.defaults.requestorEmail] : []
+      },
+      this.sanitizer
+    );
     const body: TdxTicketFeedEntry = {
-      Comments: input.format === "html" ? markdownToHtml(clean.text) : clean.text,
+      Comments: clean.body,
       IsPrivate: input.isPrivate,
-      IsRichHtml: input.format === "html"
+      IsRichHtml: clean.isHtml
     };
     if (input.newStatusId !== undefined) body.NewStatusID = input.newStatusId;
     if (input.notify?.length) body.Notify = input.notify;
