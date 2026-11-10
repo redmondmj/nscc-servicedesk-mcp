@@ -38,11 +38,11 @@ describe("sanitizeText: credentials", () => {
 
 describe("sanitizeText: personal data", () => {
   it("redacts other people's emails but keeps the requestor's and allowed domains", () => {
-    const r = sanitizeText("from student.one@gmail.com cc firstname.lastname@nscc.ca and helpdesk@it.nscc.ca", {
-      ...parseSanitizerSettings({ TDX_SANITIZE_ALLOWED_EMAIL_DOMAINS: "it.nscc.ca" }),
+    const r = sanitizeText("from student.one@gmail.com cc firstname.lastname@nscc.ca and helpdesk@it.example.edu", {
+      ...parseSanitizerSettings({ TDX_SANITIZE_ALLOWED_EMAIL_DOMAINS: "it.example.edu" }),
       allowedEmails: ["firstname.lastname@nscc.ca"]
     });
-    expect(r.text).toBe("from [REDACTED:email] cc firstname.lastname@nscc.ca and helpdesk@it.nscc.ca");
+    expect(r.text).toBe("from [REDACTED:email] cc firstname.lastname@nscc.ca and helpdesk@it.example.edu");
   });
 
   it("redacts Luhn-valid card numbers and SINs only", () => {

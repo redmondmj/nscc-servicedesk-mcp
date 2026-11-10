@@ -6,6 +6,10 @@ An MCP (Model Context Protocol) server that lets faculty AI agents search, draft
 - **Runtime:** Node.js 20.12 or later, TypeScript, [MCP TypeScript SDK v2](https://github.com/modelcontextprotocol/typescript-sdk) (`@modelcontextprotocol/server`). v2 is the current stable successor to `@modelcontextprotocol/sdk`.
 - **API:** TeamDynamix Web API (`/TDWebApi/api/...`).
 
+## Source
+
+<https://github.com/redmondmj/nscc-servicedesk-mcp>
+
 ## Tools
 
 | Tool | What it does | Writes to TDX? |
@@ -37,7 +41,14 @@ Every tool accepts `response_format: "markdown" | "json"`. JSON results also inc
 - **HTTPS only.** Plain `http://` is refused unless `TDX_ALLOW_INSECURE_HTTP=true`, which exists only for local mock testing.
 - **Secrets stay in the environment.** Nothing is hard-coded, tokens are never logged, and stdout carries only MCP protocol traffic.
 
-## Setup
+## Prerequisites
+
+- Node.js 20.12 or later, and npm
+- TDX API credentials: a Web Services admin key or a bearer token (see [Getting TDX credentials](#getting-tdx-credentials))
+- The numeric ID of your TDX ticketing application
+- An MCP client: Claude Desktop, Claude Code, Antigravity, Cursor or similar
+
+## Installation
 
 ```bash
 npm install
@@ -155,6 +166,20 @@ If the configuration is missing or invalid, the server still starts. The API too
 
 A typical agent workflow is: `tdx_search_tickets` (open only), then `tdx_draft_academic_ticket`, then the user reviews the draft, then `tdx_create_ticket` with `dryRun` first, then `tdx_get_ticket` to follow up. The server's MCP `instructions` give agents this workflow too.
 
+## Troubleshooting
+
+| Symptom | Likely cause and fix |
+|---|---|
+| Tools answer "The TDX connection is not configured" | A required variable is missing or invalid; the message lists each one. Fix `.env` or the client's `env` block, then restart the MCP client. |
+| The server does not appear in the client | The path in `args` is wrong or `npm run build` has not been run. Use an absolute path to `dist/index.js`. Check the client's MCP log for the server's stderr. |
+| "TDX refused the admin login" | Wrong BEID or Web Services Key, or the admin service account is inactive in TDAdmin. |
+| "TDX_BEARER_TOKEN has probably expired" | Static tokens last 24 hours. Generate a new one, or switch to the admin key. |
+| "not permitted to …" (HTTP 403) | The account cannot use this ticketing app or ticket type. Check `TDX_APP_ID` and ask a TDX administrator about the account's security role. |
+| "No TDX person record matches …" | The requestor email is not a TDX primary or alert email. This server never creates people. |
+| HTTP 400 naming a field such as "Campus is required" | The ticket form has a required custom attribute. Choose a type or form without one (custom attributes are not supported yet). |
+| "TDX returned a non-JSON response" | `TDX_BASE_URL` points at the wrong place. It should end in `/TDWebApi` (or `/SBTDWebApi` for the sandbox). |
+| "TDX rate limit reached" | Too many calls in a minute (search allows 30). Wait for the reset time in the message. |
+
 ## Development
 
 | Command | Purpose |
@@ -210,3 +235,7 @@ Documented rate limits: create 120/min, search 30/min, most other calls 60/min, 
 - No custom attributes on create.
 - Search returns one page of up to 50 results. TDX also offers `/tickets/search/paged`.
 - stdio only. A Streamable HTTP transport would need bearer auth in front of it before it is exposed beyond localhost.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

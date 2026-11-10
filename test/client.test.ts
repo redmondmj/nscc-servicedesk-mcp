@@ -71,7 +71,7 @@ describe("prepareCreateTicket", () => {
       "GET /api/people/lookup": () => json(200, []),
       "GET /api/people/email/:email": () => json(404, { Message: "Not found" })
     });
-    await expect(client.prepareCreateTicket(createInput({ requestorEmail: "nobody@nscc.ca" }))).rejects.toThrow(/No TDX person record matches nobody@nscc.ca/);
+    await expect(client.prepareCreateTicket(createInput({ requestorEmail: "nobody@example.edu" }))).rejects.toThrow(/No TDX person record matches nobody@example.edu/);
   });
 
   it("uses the exact-email endpoint when lookup finds nothing", async () => {
@@ -79,9 +79,9 @@ describe("prepareCreateTicket", () => {
       "GET /api/people/lookup": () => json(200, []),
       "GET /api/people/email/:email": () => json(200, { UID: "uid-from-email", FullName: "X", IsActive: true })
     });
-    const prepared = await client.prepareCreateTicket(createInput({ requestorEmail: "first+lab@nscc.ca" }));
+    const prepared = await client.prepareCreateTicket(createInput({ requestorEmail: "first+lab@example.edu" }));
     expect(prepared.body.RequestorUid).toBe("uid-from-email");
-    expect(tdx.calls.some(c => c.path === "/api/people/email/first+lab@nscc.ca")).toBe(true);
+    expect(tdx.calls.some(c => c.path === "/api/people/email/first+lab@example.edu")).toBe(true);
   });
 
   it("falls back to TDX email matching when people lookup is forbidden", async () => {

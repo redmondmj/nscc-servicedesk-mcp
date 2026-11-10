@@ -23,7 +23,7 @@
   "engines": {
     "node": ">=20.12"
   },
-  "license": "UNLICENSED",
+  "license": "MIT",
   "dependencies": {
     "@modelcontextprotocol/server": "^2.4.0",
     "marked": "^18.2.0",
