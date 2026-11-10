@@ -477,7 +477,7 @@ export class TdxClient {
       } catch {
         throw new TdxApiError(
           response.status,
-          `TDX returned a non-JSON response while trying to ${options.context.action}. Check that TDX_BASE_URL points at the TDWebApi root (e.g. https://yourschool.teamdynamix.com/TDWebApi).`
+          `TDX returned a non-JSON response while trying to ${options.context.action}. Check that TDX_BASE_URL points at the TDWebApi root (e.g. https://servicedesk.nscc.ca/TDWebApi).`
         );
       }
     }

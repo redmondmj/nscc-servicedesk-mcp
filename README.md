@@ -68,7 +68,7 @@ Edit `.env` (see [Configuration](#configuration)), or put the same variables in 
 
 **Option 1: Web Services admin key (recommended).** The server exchanges it for a 24-hour JWT through `POST /TDWebApi/api/auth/loginadmin` and refreshes the token on its own.
 
-1. Sign in to **TDAdmin** (`https://<your-tenant>.teamdynamix.com/TDAdmin`) as an administrator who has the **Add BE Administrators** permission.
+1. Sign in to **TDAdmin** (`https://servicedesk.nscc.ca/TDAdmin`) as an administrator who has the **Add BE Administrators** permission.
 2. Open your organization's **Organization Details** page. The admin service account section shows the **BEID** and the **Web Services Key**, both GUIDs. Exact labels can vary between TDX releases.
 3. Make sure the admin service account is set to **Active**. The `loginadmin` endpoint refuses inactive accounts.
 4. Put the values in `TDX_BEID` and `TDX_WEB_SERVICES_KEY`.
@@ -77,9 +77,11 @@ Edit `.env` (see [Configuration](#configuration)), or put the same variables in 
 
 **Option 2: Pre-generated bearer token.** Set `TDX_BEARER_TOKEN`, for example to a token from `POST /TDWebApi/api/auth` for a dedicated TDX user. Tokens expire after 24 hours and cannot be refreshed. On a 401 the server tells you to replace the token.
 
+> At NSCC, getting a personal token through SSO (`https://servicedesk.nscc.ca/TDWebApi/api/auth/loginsso`) returned **403 Forbidden** after the Microsoft sign-in completed (tested November 2026). TDX accepted the sign-in but refused to issue an API token to that account. Plan on Option 1, or a dedicated service account, provisioned by NSCC's TDX administrators.
+
 **Finding the other IDs**
 
-- `TDX_APP_ID` is the number after `/Apps/` in any TDNext ticket URL, for example `.../TDNext/Apps/`**`123`**`/Tickets/TicketDet?TicketID=...`.
+- `TDX_APP_ID` is the number after `/Apps/` in any TDNext ticket URL, for example `.../TDNext/Apps/`**`123`**`/Tickets/TicketDet?TicketID=...`. It is not the client-portal ID in TDClient links (NSCC's portal is `/TDClient/1770/...`). With working credentials, `GET /TDWebApi/api/applications` lists every app and its ID.
 - For `TDX_DEFAULT_TYPE_ID`, `TDX_DEFAULT_SOURCE_ID` and the others, configure the server first, then ask your agent: *"List the TDX ticket types"*. The agent calls `tdx_list_ticket_options`.
 
 ## MCP client configuration
@@ -100,7 +102,7 @@ Edit `claude_desktop_config.json`:
       "command": "node",
       "args": ["C:/Users/<you>/GitRepos/nscc-servicedesk-mcp/dist/index.js"],
       "env": {
-        "TDX_BASE_URL": "https://nscc.teamdynamix.com/TDWebApi",
+        "TDX_BASE_URL": "https://servicedesk.nscc.ca/TDWebApi",
         "TDX_APP_ID": "<app id>",
         "TDX_BEID": "<beid guid>",
         "TDX_WEB_SERVICES_KEY": "<web services key guid>",
@@ -135,7 +137,7 @@ With `claude mcp add`, keep the credentials in the server's `.env` file next to 
 
 | Variable | Required | Default | Purpose |
 |---|---|---|---|
-| `TDX_BASE_URL` | yes | | TDWebApi root, e.g. `https://nscc.teamdynamix.com/TDWebApi` (sandbox: `/SBTDWebApi`) |
+| `TDX_BASE_URL` | yes | | TDWebApi root: `https://servicedesk.nscc.ca/TDWebApi` (sandbox: `https://servicedesk.nscc.ca/SBTDWebApi`) |
 | `TDX_APP_ID` | yes | | Ticketing application ID |
 | `TDX_BEID` + `TDX_WEB_SERVICES_KEY` | one auth option | | Admin key (refreshable) |
 | `TDX_BEARER_TOKEN` | one auth option | | Static token (24 h) |
@@ -218,7 +220,7 @@ scripts/smoke.ts  end-to-end stdio check
 
 ## Verify against your tenant
 
-Endpoint paths and field names were checked against the TeamDynamix Web API OpenAPI document published at `solutions.teamdynamix.com` (November 2026). TDX tenants can run different releases, so before relying on the server in production, confirm these on NSCC's instance (`/TDWebApi/` hosts the same reference):
+Endpoint paths and field names were checked against NSCC's own TDX API specification (`https://servicedesk.nscc.ca/TDWebApi/swagger/v1/openapi.json`, 10 November 2026). Every endpoint and field the server uses is present there. If NSCC's TDX is upgraded, re-check that file. These behaviours can only be confirmed with live credentials:
 
 1. **Requestor lookup.** The server uses `GET /api/people/lookup`, then falls back to `GET /api/people/email/{email}`, which is newer and needs the TDPeople permission. If both are forbidden, it sends `RequestorEmail` and lets TDX match the requestor by email.
 2. **Required form fields.** If your ticket form has required custom attributes, a create returns HTTP 400 and names the attribute. Custom attributes are not supported yet (see Limitations). Pick a type and form without required attributes, or ask for that support to be added.

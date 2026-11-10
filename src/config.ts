@@ -14,7 +14,7 @@ export type AuthConfig =
   | { mode: "static"; bearerToken: string };
 
 export interface TdxConfig {
-  /** e.g. https://nscc.teamdynamix.com/TDWebApi (no trailing slash, no /api) */
+  /** e.g. https://servicedesk.nscc.ca/TDWebApi (no trailing slash, no /api) */
   baseUrl: string;
   appId: number;
   auth: AuthConfig;
@@ -130,7 +130,7 @@ export function parseConfig(env: Env): LoadedConfig {
   const rawBase = read(env, "TDX_BASE_URL");
   let baseUrl: string | undefined;
   if (!rawBase) {
-    errors.push("TDX_BASE_URL is not set (e.g. https://yourschool.teamdynamix.com/TDWebApi).");
+    errors.push("TDX_BASE_URL is not set (e.g. https://servicedesk.nscc.ca/TDWebApi).");
   } else {
     try {
       const url = new URL(rawBase);
