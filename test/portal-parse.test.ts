@@ -3,7 +3,7 @@
  * classes the TDX client portal renders; all names and data are invented.
  */
 import { describe, expect, it } from "vitest";
-import { parseFeedNames, parseServices, parseTicketDetail, parseTicketList } from "../src/portal/parse.js";
+import { findPostedEntry, parseFeedNames, parseServices, parseTicketDetail, parseTicketList } from "../src/portal/parse.js";
 
 const PORTAL = "https://desk.example.edu/TDClient/99/Portal";
 
@@ -92,6 +92,29 @@ describe("parseTicketDetail", () => {
 describe("parseFeedNames and parseServices", () => {
   it("maps feed author UIDs to names", () => {
     expect(parseFeedNames(DETAIL_HTML)).toEqual({ "11111111-2222-3333-4444-555555555555": "Sam Tech" });
+  });
+
+  it("finds a just-saved comment even though the editor re-encoded it", () => {
+    // What we send (marked escapes the apostrophe) vs. what TDX stores (CKEditor does not).
+    const sent = "<p>Yes, it&#39;s on the lab VMs.</p>\n<p>AI Transparency Disclosure: posted by an AI agent.</p>";
+    const entries = [
+      { id: 1, createdDateUtc: 100, bodyHtml: "<p>Which lab are you using?</p>" },
+      { id: 2, createdDateUtc: 200, bodyHtml: "<p>Yes, it’s on the lab VMs.</p><p>AI Transparency Disclosure: posted by an AI agent.</p>" }
+    ];
+    expect(findPostedEntry(entries, sent)?.id).toBe(2);
+    expect(findPostedEntry(entries, "<p>Something else entirely</p>")).toBeUndefined();
+  });
+
+  it("ignores comments that were already there before the save, and prefers the newest", () => {
+    const sent = "<p>Rebooted the host, still failing.</p>";
+    const entries = [
+      { id: 5, createdDateUtc: 500, bodyHtml: "<p>Rebooted the host, still failing.</p>" },
+      { id: 9, createdDateUtc: 900, bodyHtml: "<p>Rebooted the host,&nbsp;still failing.</p>" },
+      { id: 7, createdDateUtc: 700, bodyHtml: "<p>Rebooted the host, still failing.</p>" }
+    ];
+    expect(findPostedEntry(entries, sent)?.id).toBe(9);
+    expect(findPostedEntry(entries, sent, new Set([5, 7, 9]))).toBeUndefined();
+    expect(findPostedEntry(entries.slice(0, 1), sent, new Set([5]))).toBeUndefined();
   });
 
   it("lists unique services with IDs", () => {

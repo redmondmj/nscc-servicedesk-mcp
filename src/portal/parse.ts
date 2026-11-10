@@ -4,6 +4,7 @@
  * and classes the TDX client portal renders (checked against NSCC's portal, Nov 2026).
  */
 import { parseHTML } from "linkedom";
+import { htmlToText } from "../format.js";
 
 type El = { textContent: string | null; querySelector(s: string): El | null; querySelectorAll(s: string): Iterable<El>; getAttribute(n: string): string | null; innerHTML: string; cloneNode(deep: boolean): unknown; remove?: () => void };
 
@@ -149,6 +150,31 @@ export interface PortalFeedJson {
     isCommunication?: boolean;
     notifiedList?: string;
   }[];
+}
+
+type FeedEntry = NonNullable<PortalFeedJson["entries"]>[number];
+
+/** Text for comparing a comment we sent with what TDX stored: entities decoded, quotes and whitespace normalized. */
+export function comparableText(html: string): string {
+  return htmlToText(html)
+    .replace(/[‘’]/g, "'")
+    .replace(/[“”]/g, '"')
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+/**
+ * Finds the feed entry for a comment that was just saved: one that was not in the feed
+ * before the save and whose text starts like the comment sent. TDX's editor re-encodes
+ * HTML (for example `&#39;` becomes `'`), so the comparison is on plain text.
+ */
+export function findPostedEntry(entries: FeedEntry[], sentHtml: string, knownIds: ReadonlySet<number> = new Set()): FeedEntry | undefined {
+  const sent = comparableText(sentHtml).slice(0, 60);
+  if (!sent) return undefined;
+  return entries
+    .filter(e => !knownIds.has(e.id) && comparableText(e.bodyHtml ?? "").includes(sent))
+    .sort((a, b) => (b.createdDateUtc ?? 0) - (a.createdDateUtc ?? 0))[0];
 }
 
 export interface PortalService {

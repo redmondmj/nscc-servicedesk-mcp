@@ -14,6 +14,7 @@ import type { PortalConfig, SanitizerSettings } from "../config.js";
 import type { AcademicImpact, DisclosureContext } from "../format.js";
 import { mergeRedactions, sanitizeText, type RedactionCounts } from "../sanitize.js";
 import {
+  findPostedEntry,
   parseFeedNames,
   parseServices,
   parseTicketDetail,
@@ -202,7 +203,6 @@ const SCRIPT_VALIDATE = `(() => {
   return { valid, errors: Array.from(new Set(errors)) };
 })()`;
 
-const htmlToPlain = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
 
 export class PortalClient {
   readonly mode = "portal" as const;
@@ -259,6 +259,14 @@ export class PortalClient {
     });
   }
 
+  /** Resolves with the next comment-feed JSON the page loads, or null. Call before the action that loads it. */
+  private feedResponse(page: Page, timeout = 20_000): Promise<PortalFeedJson | null> {
+    return page
+      .waitForResponse(r => r.url().includes("/Feed/Search"), { timeout })
+      .then(r => r.json() as Promise<PortalFeedJson>)
+      .catch(() => null);
+  }
+
   /** Runs a WebForms postback (search, paging) and waits for the refreshed page. */
   private async postback(page: Page, trigger: () => Promise<void>): Promise<void> {
     const response = page.waitForResponse(r => r.request().method() === "POST" && r.url().includes("/TicketRequests"));
@@ -269,7 +277,7 @@ export class PortalClient {
 
   async getTicket(ticketId: number): Promise<PortalTicket> {
     return this.browser.run(async page => {
-      const feedResponse = page.waitForResponse(r => r.url().includes("/Feed/Search"), { timeout: 20_000 }).catch(() => null);
+      const feedResponse = this.feedResponse(page);
       await this.goto(page, this.ticketUrl(ticketId));
       const detail = parseTicketDetail(await page.content());
       if (detail.id !== ticketId) {
@@ -278,8 +286,7 @@ export class PortalClient {
             "use tdx_search_tickets to list yours."
         );
       }
-      const response = await feedResponse;
-      const json = response ? ((await response.json().catch(() => null)) as PortalFeedJson | null) : null;
+      const json = await feedResponse;
       // Author names are rendered into the page after the feed JSON arrives.
       await page.waitForSelector(".feed-participant-name", { timeout: 5_000 }).catch(() => undefined);
       const names = parseFeedNames(await page.content());
@@ -316,22 +323,29 @@ export class PortalClient {
   /** Types the comment into the ticket's comment box; clicks Save unless dryRun. */
   async addComment(prepared: PreparedPortalComment, dryRun: boolean): Promise<{ posted: boolean; confirmed: boolean; entryId: number | null; createdDate: string | null }> {
     return this.browser.run(async page => {
+      const initialFeed = this.feedResponse(page);
       await this.goto(page, this.ticketUrl(prepared.ticketId));
       if (parseTicketDetail(await page.content()).id !== prepared.ticketId) {
         throw new PortalError(`Ticket ${prepared.ticketId} was not found in the service desk portal, so no comment was added.`);
       }
+      // Let the page's own feed load first, so the feed read after saving is the fresh one,
+      // and so an identical earlier comment is not mistaken for this one.
+      const knownIds = new Set((await initialFeed)?.entries?.map(e => e.id) ?? []);
       await page.click(ID.commentButton);
       await page.waitForFunction(`window.CKEDITOR && CKEDITOR.instances[${JSON.stringify(ID.commentEditor)}] && CKEDITOR.instances[${JSON.stringify(ID.commentEditor)}].status === 'ready'`);
       const length = (await page.evaluate(scriptSetRichText(ID.commentEditor, prepared.bodyHtml))) as number;
       if (!length) throw new PortalError("The comment box did not accept the text; nothing was posted.");
       if (dryRun) return { posted: false, confirmed: false, entryId: null, createdDate: null };
 
-      const feedAfterSave = page.waitForResponse(r => r.url().includes("/Feed/Search"), { timeout: 45_000 }).catch(() => null);
+      const feedAfterSave = this.feedResponse(page, 45_000);
       await page.click(ID.saveComment); // never retried after this point
-      const response = await feedAfterSave;
-      const json = response ? ((await response.json().catch(() => null)) as PortalFeedJson | null) : null;
-      const snippet = htmlToPlain(prepared.bodyHtml).slice(0, 40);
-      const match = json?.entries?.find(e => htmlToPlain(e.bodyHtml ?? "").includes(snippet));
+      let match = findPostedEntry((await feedAfterSave)?.entries ?? [], prepared.bodyHtml, knownIds);
+      if (!match) {
+        // Reading the ticket again is safe (a plain GET); saving again would not be.
+        const reloaded = this.feedResponse(page);
+        await this.goto(page, this.ticketUrl(prepared.ticketId)).catch(() => undefined);
+        match = findPostedEntry((await reloaded)?.entries ?? [], prepared.bodyHtml, knownIds);
+      }
       return {
         posted: true,
         confirmed: Boolean(match),
