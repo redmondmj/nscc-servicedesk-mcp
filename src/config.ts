@@ -1,0 +1,236 @@
+/**
+ * Configuration: read from environment variables (optionally loaded from a .env file).
+ *
+ * The server never crashes on bad configuration. Problems are collected into
+ * `errors` and surfaced as tool results, so the MCP client still shows the server
+ * and the offline draft tool keeps working.
+ */
+import { existsSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+export type AuthConfig =
+  | { mode: "admin"; beid: string; webServicesKey: string }
+  | { mode: "static"; bearerToken: string };
+
+export interface TdxConfig {
+  /** e.g. https://nscc.teamdynamix.com/TDWebApi (no trailing slash, no /api) */
+  baseUrl: string;
+  appId: number;
+  auth: AuthConfig;
+  defaults: {
+    requestorEmail?: string;
+    typeId?: number;
+    sourceId?: number;
+    accountId?: number;
+    formId?: number;
+    priorityId?: number;
+  };
+  notifyRequestor: boolean;
+  notifyResponsible: boolean;
+  /** When true, write tools build and return the payload but never send it. */
+  forceDryRun: boolean;
+  timeoutMs: number;
+  /** Optional URL template for humans, with {appId} and {ticketId} placeholders. */
+  ticketUrlTemplate?: string;
+}
+
+export interface SanitizerSettings {
+  /** Email domains that are left visible in ticket text (e.g. nscc.ca). */
+  allowedEmailDomains: string[];
+  /** Extra institution-specific patterns to redact (e.g. student ID formats). */
+  extraPatterns: RegExp[];
+}
+
+export interface DisclosureSettings {
+  /** Custom disclosure body. Supports {client}, {server}, {timestamp} placeholders. */
+  text?: string;
+  /** When true, the disclosure is always added, even if a caller passes includeAIDisclosure=false. */
+  enforce: boolean;
+}
+
+export interface LoadedConfig {
+  tdx?: TdxConfig;
+  /** Human-readable problems that stop TDX API calls. Empty when `tdx` is set. */
+  errors: string[];
+  /** Non-fatal problems (logged to stderr). */
+  warnings: string[];
+  sanitizer: SanitizerSettings;
+  disclosure: DisclosureSettings;
+  envFileLoaded?: string;
+}
+
+/** Default extra redaction: NSCC-style "W0" student numbers. Override with TDX_REDACT_PATTERNS. */
+export const DEFAULT_EXTRA_PATTERNS = ["\\bW0\\d{6,7}\\b"];
+
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+type Env = Record<string, string | undefined>;
+
+function read(env: Env, key: string): string | undefined {
+  const value = env[key]?.trim();
+  return value ? value : undefined;
+}
+
+function readInt(env: Env, key: string, errors: string[]): number | undefined {
+  const raw = read(env, key);
+  if (raw === undefined) return undefined;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value <= 0) {
+    errors.push(`${key} must be a positive whole number (got "${raw}").`);
+    return undefined;
+  }
+  return value;
+}
+
+function readBool(env: Env, key: string, fallback: boolean, warnings: string[]): boolean {
+  const raw = read(env, key);
+  if (raw === undefined) return fallback;
+  if (/^(1|true|yes|on)$/i.test(raw)) return true;
+  if (/^(0|false|no|off)$/i.test(raw)) return false;
+  warnings.push(`${key} should be true or false (got "${raw}"); using ${fallback}.`);
+  return fallback;
+}
+
+/** Strips trailing slashes and a trailing /api so both forms of TDX_BASE_URL work. */
+export function normalizeBaseUrl(raw: string): string {
+  return raw.replace(/\/+$/, "").replace(/\/api$/i, "");
+}
+
+export function parseSanitizerSettings(env: Env, warnings: string[] = []): SanitizerSettings {
+  const allowedEmailDomains = (read(env, "TDX_SANITIZE_ALLOWED_EMAIL_DOMAINS") ?? "")
+    .split(/[\s,]+/)
+    .map(d => d.trim().toLowerCase().replace(/^@/, ""))
+    .filter(Boolean);
+
+  // Unset -> defaults; set to empty string -> no extra patterns.
+  const rawPatterns = env.TDX_REDACT_PATTERNS;
+  const sources = rawPatterns === undefined ? DEFAULT_EXTRA_PATTERNS : rawPatterns.split(/\s+/).filter(Boolean);
+  const extraPatterns: RegExp[] = [];
+  for (const source of sources) {
+    try {
+      extraPatterns.push(new RegExp(source, "gi"));
+    } catch {
+      warnings.push(`TDX_REDACT_PATTERNS entry "${source}" is not a valid regular expression; ignored.`);
+    }
+  }
+  return { allowedEmailDomains, extraPatterns };
+}
+
+export function parseConfig(env: Env): LoadedConfig {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  const sanitizer = parseSanitizerSettings(env, warnings);
+  const disclosure: DisclosureSettings = {
+    text: read(env, "TDX_AI_DISCLOSURE_TEXT"),
+    enforce: readBool(env, "TDX_ENFORCE_AI_DISCLOSURE", false, warnings)
+  };
+
+  const rawBase = read(env, "TDX_BASE_URL");
+  let baseUrl: string | undefined;
+  if (!rawBase) {
+    errors.push("TDX_BASE_URL is not set (e.g. https://yourschool.teamdynamix.com/TDWebApi).");
+  } else {
+    try {
+      const url = new URL(rawBase);
+      const allowHttp = readBool(env, "TDX_ALLOW_INSECURE_HTTP", false, warnings);
+      if (url.protocol !== "https:" && !(allowHttp && url.protocol === "http:")) {
+        errors.push(
+          `TDX_BASE_URL must use https:// (got ${url.protocol}//). Credentials and ticket data must not travel unencrypted.`
+        );
+      } else {
+        baseUrl = normalizeBaseUrl(url.toString());
+      }
+    } catch {
+      errors.push(`TDX_BASE_URL is not a valid URL (got "${rawBase}").`);
+    }
+  }
+
+  const appId = readInt(env, "TDX_APP_ID", errors);
+  if (appId === undefined && !read(env, "TDX_APP_ID")) {
+    errors.push("TDX_APP_ID is not set. It is the numeric ID of your TDX ticketing application.");
+  }
+
+  const beid = read(env, "TDX_BEID");
+  const webServicesKey = read(env, "TDX_WEB_SERVICES_KEY");
+  const bearerToken = read(env, "TDX_BEARER_TOKEN");
+  let auth: AuthConfig | undefined;
+  if (beid || webServicesKey) {
+    if (!beid || !webServicesKey) {
+      errors.push("Set both TDX_BEID and TDX_WEB_SERVICES_KEY, or neither.");
+    } else if (!GUID.test(beid) || !GUID.test(webServicesKey)) {
+      errors.push("TDX_BEID and TDX_WEB_SERVICES_KEY must both be GUIDs (as shown in TDAdmin > Organization Details).");
+    } else {
+      auth = { mode: "admin", beid, webServicesKey };
+      if (bearerToken) warnings.push("Both admin key and TDX_BEARER_TOKEN are set; using the admin key (it can refresh).");
+    }
+  } else if (bearerToken) {
+    auth = { mode: "static", bearerToken: bearerToken.replace(/^Bearer\s+/i, "") };
+  } else {
+    errors.push("No TDX credentials: set TDX_BEID + TDX_WEB_SERVICES_KEY, or TDX_BEARER_TOKEN.");
+  }
+
+  const requestorEmail = read(env, "TDX_DEFAULT_REQUESTOR_EMAIL");
+  if (requestorEmail && !EMAIL.test(requestorEmail)) {
+    errors.push(`TDX_DEFAULT_REQUESTOR_EMAIL is not a valid email address (got "${requestorEmail}").`);
+  }
+
+  const defaults = {
+    requestorEmail: requestorEmail && EMAIL.test(requestorEmail) ? requestorEmail : undefined,
+    typeId: readInt(env, "TDX_DEFAULT_TYPE_ID", errors),
+    sourceId: readInt(env, "TDX_DEFAULT_SOURCE_ID", errors),
+    accountId: readInt(env, "TDX_DEFAULT_ACCOUNT_ID", errors),
+    formId: readInt(env, "TDX_DEFAULT_FORM_ID", errors),
+    priorityId: readInt(env, "TDX_DEFAULT_PRIORITY_ID", errors)
+  };
+
+  const timeoutMs = readInt(env, "TDX_TIMEOUT_MS", errors) ?? 30_000;
+  const ticketUrlTemplate = read(env, "TDX_TICKET_URL_TEMPLATE");
+
+  const loaded: LoadedConfig = { errors, warnings, sanitizer, disclosure };
+  if (errors.length === 0 && baseUrl && appId !== undefined && auth) {
+    loaded.tdx = {
+      baseUrl,
+      appId,
+      auth,
+      defaults,
+      notifyRequestor: readBool(env, "TDX_NOTIFY_REQUESTOR", true, warnings),
+      notifyResponsible: readBool(env, "TDX_NOTIFY_RESPONSIBLE", true, warnings),
+      forceDryRun: readBool(env, "TDX_DRY_RUN", false, warnings),
+      timeoutMs,
+      ticketUrlTemplate
+    };
+  }
+  return loaded;
+}
+
+/** Directory holding package.json (one level above src/ or dist/). */
+function packageRoot(): string {
+  return resolve(dirname(fileURLToPath(import.meta.url)), "..");
+}
+
+/**
+ * Loads a .env file into process.env (existing variables win, so values set in the
+ * MCP client's "env" block take precedence), then parses the configuration.
+ * Uses Node's built-in loader: dotenv v17 logs to stdout, which corrupts stdio MCP.
+ */
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): LoadedConfig {
+  const candidate = env.TDX_ENV_FILE ? resolve(env.TDX_ENV_FILE) : resolve(packageRoot(), ".env");
+  let envFileLoaded: string | undefined;
+  const warnings: string[] = [];
+  if (existsSync(candidate)) {
+    try {
+      process.loadEnvFile(candidate);
+      envFileLoaded = candidate;
+    } catch (error) {
+      warnings.push(`Could not read env file ${candidate}: ${(error as Error).message}`);
+    }
+  } else if (env.TDX_ENV_FILE) {
+    warnings.push(`TDX_ENV_FILE points to ${candidate}, which does not exist.`);
+  }
+  const loaded = parseConfig(env);
+  loaded.warnings.unshift(...warnings);
+  loaded.envFileLoaded = envFileLoaded;
+  return loaded;
+}
