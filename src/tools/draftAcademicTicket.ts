@@ -2,7 +2,7 @@ import * as z from "zod/v4";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { disclosureSection } from "../format.js";
 import { mergeRedactions, sanitizeText, type RedactionCounts } from "../sanitize.js";
-import { disclosureContext, jsonResult, redactionNote, ResponseFormat, responseFormatSchema, textResult, type ToolDeps } from "./shared.js";
+import { agentNameSchema, disclosureContext, jsonResult, redactionNote, ResponseFormat, responseFormatSchema, textResult, type ToolDeps } from "./shared.js";
 
 const inputSchema = z.strictObject({
   summary: z
@@ -37,6 +37,7 @@ const inputSchema = z.strictObject({
   proposedResolution: z.string().trim().max(10_000).optional().describe("Proposed fix or infrastructure recommendation"),
   maxTelemetryLines: z.number().int().min(10).max(500).default(80).describe("Maximum raw telemetry lines to include (head and tail kept)"),
   includeAIDisclosure: z.boolean().default(true).describe("Add the AI Transparency Disclosure section (default true)"),
+  agentName: agentNameSchema,
   response_format: responseFormatSchema
 });
 
@@ -174,7 +175,7 @@ export function buildDraft(input: DraftInput, deps: ToolDeps): Draft {
   );
 
   if (input.includeAIDisclosure || deps.disclosure.enforce) {
-    sections.push("", disclosureSection(disclosureContext(deps)));
+    sections.push("", disclosureSection(disclosureContext(deps, input.agentName)));
   }
 
   const sanitizeOptions = { ...deps.sanitizer, allowedEmails: deps.defaultRequestorEmail ? [deps.defaultRequestorEmail] : [] };

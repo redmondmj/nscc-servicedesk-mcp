@@ -8,6 +8,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { formatDate, tdxText } from "../format.js";
 import { describeRedactions, redactionTotal } from "../sanitize.js";
 import {
+  agentNameSchema,
   CHARACTER_LIMIT,
   disclosureContext,
   jsonResult,
@@ -146,6 +147,7 @@ Example: "Add tonight's error log to ticket 123456" -> ticketId=123456, comments
           isPrivate: z.boolean().optional().describe("Must be false or omitted: portal mode can only post public comments"),
           newStatusId: z.number().int().optional().describe("Not supported in portal mode"),
           includeAIDisclosure: z.boolean().default(true).describe("Append a one-line AI disclosure (default true)"),
+          agentName: agentNameSchema,
           dryRun: z.boolean().default(false).describe("Fill the comment box but do not save"),
           response_format: responseFormatSchema
         })
@@ -165,7 +167,7 @@ Example: "Add tonight's error log to ticket 123456" -> ticketId=123456, comments
         ticketId: args.ticketId,
         comments: args.comments,
         includeAIDisclosure: args.includeAIDisclosure || deps.disclosure.enforce,
-        disclosure: disclosureContext(deps)
+        disclosure: disclosureContext(deps, args.agentName)
       });
       const dryRun = args.dryRun || portal.config.forceDryRun;
       const result = await portal.addComment(prepared, dryRun);
@@ -220,6 +222,7 @@ Text is redacted for credentials and personal data, and the AI Transparency Disc
           .describe("Other form fields by label, e.g. { \"Due Date (mm/dd/yyyy)\": \"12/01/2026\" }"),
         academicImpact: academicImpactSchema,
         includeAIDisclosure: z.boolean().default(true).describe("Append the AI Transparency Disclosure (default true; never duplicated)"),
+        agentName: agentNameSchema,
         dryRun: z.boolean().default(false).describe("Fill and validate the form without submitting"),
         response_format: responseFormatSchema
       }),
@@ -232,7 +235,7 @@ Text is redacted for credentials and personal data, and the AI Transparency Disc
         description: args.description,
         academicImpact: args.academicImpact,
         includeAIDisclosure: args.includeAIDisclosure || deps.disclosure.enforce,
-        disclosure: disclosureContext(deps),
+        disclosure: disclosureContext(deps, args.agentName),
         serviceId: args.serviceId,
         location: args.location,
         room: args.room,

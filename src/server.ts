@@ -75,7 +75,7 @@ export function createServerFactory(options: ServerFactoryOptions): ServerFactor
       sanitizer: loaded.sanitizer,
       disclosure: loaded.disclosure,
       defaultRequestorEmail: loaded.tdx?.defaults.requestorEmail,
-      clientName: () => server.server.getClientVersion()?.name ?? "unknown MCP client",
+      clientName: () => server.server.getClientVersion()?.name?.trim() || loaded.disclosure.clientName || "unknown MCP client",
       now
     };
     registerTools(server, deps);

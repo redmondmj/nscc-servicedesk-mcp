@@ -20,6 +20,16 @@ export const responseFormatSchema = z
   .default(ResponseFormat.MARKDOWN)
   .describe("'markdown' (default) for readable text, 'json' for structured data");
 
+export const agentNameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(120)
+  .optional()
+  .describe(
+    "Harness and model name for the AI Transparency Disclosure, e.g. 'Antigravity (Gemini 4 Neon)' or 'Claude Code (Claude Sonnet)'. Defaults to the connected MCP client name or TDX_CLIENT_NAME."
+  );
+
 export interface ToolDeps {
   mode: Mode;
   /** Returns the configured API client, or throws TdxConfigError explaining what is missing. */
@@ -35,9 +45,9 @@ export interface ToolDeps {
   now(): Date;
 }
 
-export function disclosureContext(deps: ToolDeps): DisclosureContext {
+export function disclosureContext(deps: ToolDeps, agentName?: string): DisclosureContext {
   return {
-    client: deps.clientName(),
+    client: agentName?.trim() || deps.clientName(),
     server: SERVER_NAME,
     timestamp: deps.now().toISOString().replace(/\.\d{3}Z$/, "Z"),
     customText: deps.disclosure.text

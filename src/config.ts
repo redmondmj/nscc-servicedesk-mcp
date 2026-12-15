@@ -65,6 +65,8 @@ export interface DisclosureSettings {
   text?: string;
   /** When true, the disclosure is always added, even if a caller passes includeAIDisclosure=false. */
   enforce: boolean;
+  /** Fallback harness/model name for the {client} placeholder when the MCP client does not report one. */
+  clientName?: string;
 }
 
 export interface LoadedConfig {
@@ -147,7 +149,8 @@ export function parseConfig(env: Env): LoadedConfig {
   const sanitizer = parseSanitizerSettings(env, warnings);
   const disclosure: DisclosureSettings = {
     text: read(env, "TDX_AI_DISCLOSURE_TEXT"),
-    enforce: readBool(env, "TDX_ENFORCE_AI_DISCLOSURE", false, warnings)
+    enforce: readBool(env, "TDX_ENFORCE_AI_DISCLOSURE", false, warnings),
+    clientName: read(env, "TDX_CLIENT_NAME")
   };
 
   const rawBase = read(env, "TDX_BASE_URL");

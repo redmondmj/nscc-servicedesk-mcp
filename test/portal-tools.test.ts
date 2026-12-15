@@ -179,4 +179,36 @@ describe("portal mode", () => {
     const search = await client.callTool({ name: "tdx_search_tickets", arguments: {} });
     expect(text(search)).toContain("**#1001 — Lab VMs fail to start**");
   });
+
+  it("uses agentName in the AI disclosure when supplied and falls back to TDX_CLIENT_NAME", async () => {
+    const { client, portal } = await connect({ TDX_CLIENT_NAME: "Fallback Harness" });
+    await client.callTool({
+      name: "tdx_create_ticket",
+      arguments: {
+        title: "Lab VMs fail",
+        description: "Some description",
+        agentName: "Antigravity (Gemini 4 Neon)"
+      }
+    });
+    expect(portal.creates[0]!.prepared.descriptionHtml).toContain("Antigravity (Gemini 4 Neon)");
+
+    await client.callTool({
+      name: "tdx_add_feed_entry",
+      arguments: {
+        ticketId: 1001,
+        comments: "Checking logs",
+        agentName: "Claude Code (Claude Sonnet)"
+      }
+    });
+    expect(portal.comments[0]!.prepared.bodyHtml).toContain("Claude Code (Claude Sonnet)");
+
+    const draft = await client.callTool({
+      name: "tdx_draft_academic_ticket",
+      arguments: {
+        summary: "Hyper-V VMs fail to boot in lab 312.",
+        agentName: "Antigravity (Gemini 4 Neon)"
+      }
+    });
+    expect(text(draft)).toContain("Antigravity (Gemini 4 Neon)");
+  });
 });

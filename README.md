@@ -191,6 +191,7 @@ With `claude mcp add`, keep settings and credentials in the server's `.env` file
 | `TDX_DRY_RUN` | `false` | Preview-only mode for both write tools |
 | `TDX_ENFORCE_AI_DISCLOSURE` | `false` | Always add the disclosure |
 | `TDX_AI_DISCLOSURE_TEXT` | built-in | Official disclosure wording (`{client}`, `{server}`, `{timestamp}`) |
+| `TDX_CLIENT_NAME` | none | Fallback harness/model label for `{client}` when the MCP client omits `clientInfo.name` (per-call `agentName` overrides both) |
 | `TDX_SANITIZE_ALLOWED_EMAIL_DOMAINS` | none | Comma-separated domains left visible |
 | `TDX_REDACT_PATTERNS` | `\bW0\d{6,7}\b` | Space-separated extra regexes; empty disables |
 | `TDX_ENV_FILE` | `<package>/.env` | Alternate env file |

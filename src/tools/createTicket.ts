@@ -1,7 +1,7 @@
 import * as z from "zod/v4";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { describeRedactions, redactionTotal } from "../sanitize.js";
-import { disclosureContext, jsonResult, redactionNote, ResponseFormat, responseFormatSchema, textResult, type ToolDeps } from "./shared.js";
+import { agentNameSchema, disclosureContext, jsonResult, redactionNote, ResponseFormat, responseFormatSchema, textResult, type ToolDeps } from "./shared.js";
 
 const inputSchema = z.strictObject({
   title: z.string().trim().min(5).max(255).describe("Short, specific ticket title (max 255 characters), e.g. 'NETW1100 lab 2B: Hyper-V VMs fail to start'"),
@@ -32,6 +32,7 @@ const inputSchema = z.strictObject({
     .optional()
     .describe("Adds an 'Academic Impact' section. Leave out when the description came from tdx_draft_academic_ticket (it already has one)."),
   includeAIDisclosure: z.boolean().default(true).describe("Append the institutional AI Transparency Disclosure (default true; never duplicated)"),
+  agentName: agentNameSchema,
   descriptionFormat: z
     .enum(["html", "text"])
     .default("html")
@@ -71,7 +72,7 @@ Example: "File a ticket for the broken Hyper-V lab" -> draft with tdx_draft_acad
           includeAIDisclosure,
           descriptionFormat: args.descriptionFormat,
           notifyRequestor: args.notifyRequestor,
-          disclosure: disclosureContext(deps)
+          disclosure: disclosureContext(deps, args.agentName)
         },
         ctx.mcpReq.signal
       );

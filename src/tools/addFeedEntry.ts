@@ -1,7 +1,7 @@
 import * as z from "zod/v4";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { formatDate } from "../format.js";
-import { disclosureContext, jsonResult, redactionNote, ResponseFormat, responseFormatSchema, textResult, type ToolDeps } from "./shared.js";
+import { agentNameSchema, disclosureContext, jsonResult, redactionNote, ResponseFormat, responseFormatSchema, textResult, type ToolDeps } from "./shared.js";
 
 const inputSchema = z.strictObject({
   ticketId: z.number().int().positive().describe("The TDX ticket ID to update"),
@@ -23,6 +23,7 @@ const inputSchema = z.strictObject({
     .describe("Change the ticket status at the same time (see tdx_list_ticket_options category='statuses'). Omit to leave it."),
   notify: z.array(z.email()).max(20).optional().describe("Email addresses to notify about this entry"),
   includeAIDisclosure: z.boolean().default(true).describe("Append a one-line AI disclosure (default true)"),
+  agentName: agentNameSchema,
   format: z.enum(["html", "text"]).default("html").describe("'html' (default) converts Markdown to rich text; 'text' sends plain text"),
   dryRun: z.boolean().default(false).describe("Build and return the exact payload without posting it"),
   response_format: responseFormatSchema
@@ -50,7 +51,7 @@ Example: "Add tonight's error log to ticket 123456" -> ticketId=123456, comments
         newStatusId: args.newStatusId,
         includeAIDisclosure: args.includeAIDisclosure || deps.disclosure.enforce,
         format: args.format,
-        disclosure: disclosureContext(deps)
+        disclosure: disclosureContext(deps, args.agentName)
       });
       const redacted = redactionNote(prepared.redactions);
       const dryRun = args.dryRun || client.config.forceDryRun;
